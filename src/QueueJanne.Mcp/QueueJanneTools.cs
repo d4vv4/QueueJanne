@@ -113,7 +113,7 @@ public sealed class QueueJanneTools(ConnectionStore store, NamespaceClientCache 
             var subscriptions = new List<SubscriptionRules>();
             foreach (var subscription in topic.Subscriptions)
             {
-                subscriptions.Add(new SubscriptionRules(subscription.Name, await client.GetRulesAsync(topic.Topic.Name, subscription.Name, cancellationToken).ConfigureAwait(false)));
+                subscriptions.Add(new SubscriptionRules(subscription.Name, (await client.GetRulesAsync(topic.Topic.Name, subscription.Name, cancellationToken).ConfigureAwait(false)).Select(RuleInfo.From).ToList()));
             }
 
             return new EntityDetails(profile.Name, topic.Topic.Path, "Topic", topic.Topic.Counts, topic.Topic.Settings, null, subscriptions);
@@ -122,7 +122,7 @@ public sealed class QueueJanneTools(ConnectionStore store, NamespaceClientCache 
         var address = await ResolveAsync(profile, client, entity, SubQueueKind.Active, cancellationToken).ConfigureAwait(false);
         var info = snapshot.ReadableEntities.First(e => e.Path == address.EntityPath);
         var rules = info.Kind == EntityKind.Subscription
-            ? await client.GetRulesAsync(info.TopicName!, info.Name, cancellationToken).ConfigureAwait(false)
+            ? (await client.GetRulesAsync(info.TopicName!, info.Name, cancellationToken).ConfigureAwait(false)).Select(RuleInfo.From).ToList()
             : null;
         return new EntityDetails(profile.Name, info.Path, info.Kind.ToString(), info.Counts, info.Settings, rules, null);
     }

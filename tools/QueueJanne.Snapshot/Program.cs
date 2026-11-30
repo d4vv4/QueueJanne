@@ -118,6 +118,20 @@ purge.Show();
 Settle();
 Save(purge, Path.Combine(outputFolder, "purge.png"));
 
+var loadAudit = SubscriptionEditorViewModel.LoadAsync(connection, "billing-events", "audit");
+Pump(() => loadAudit.IsCompleted);
+var subscription = new SubscriptionWindow { DataContext = loadAudit.Result };
+subscription.Show();
+Settle();
+Save(subscription, Path.Combine(outputFolder, "subscription.png"));
+subscription.Close();
+
+var newSubscription = new SubscriptionWindow { DataContext = SubscriptionEditorViewModel.New(connection, "billing-events") };
+newSubscription.Show();
+Settle();
+Save(newSubscription, Path.Combine(outputFolder, "subscription-new.png"));
+newSubscription.Close();
+
 var changeCounts = connection.Client.ResubmitAsync(ledgerDeadLetters, new ResubmitRequest { MaxMessages = 5 });
 Pump(() => changeCounts.IsCompleted);
 viewModel.AutoRefresh = true;

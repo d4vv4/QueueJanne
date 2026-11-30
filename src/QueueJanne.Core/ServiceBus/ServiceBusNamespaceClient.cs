@@ -347,33 +347,135 @@ public sealed class ServiceBusNamespaceClient : INamespaceClient
         await SendBatchedAsync(sender, messages.Select(ToSdk), cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<IReadOnlyList<RuleInfo>> GetRulesAsync(string topicName, string subscriptionName, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<RuleDefinition>> GetRulesAsync(string topicName, string subscriptionName, CancellationToken cancellationToken = default)
     {
-        var rules = new List<RuleInfo>();
+        var rules = new List<RuleDefinition>();
         await foreach (var rule in _administration.GetRulesAsync(topicName, subscriptionName, cancellationToken).ConfigureAwait(false))
         {
-            var filter = rule.Filter switch
+            var action = (rule.Action as SqlRuleAction)?.SqlExpression;
+            rules.Add(rule.Filter switch
             {
-                TrueRuleFilter => "1=1 (every message)",
-                FalseRuleFilter => "1=0 (no messages)",
-                SqlRuleFilter sql => sql.SqlExpression,
-                CorrelationRuleFilter correlation => DescribeCorrelation(correlation),
-                var other => other?.ToString() ?? string.Empty,
-            };
-            rules.Add(new RuleInfo(rule.Name, filter, (rule.Action as SqlRuleAction)?.SqlExpression));
+                CorrelationRuleFilter correlation => new RuleDefinition(rule.Name, RuleFilterKind.Correlation, string.Empty, FromSdk(correlation), action),
+                SqlRuleFilter sql => RuleDefinition.Sql(rule.Name, sql.SqlExpression, action),
+                var other => RuleDefinition.Sql(rule.Name, other?.ToString() ?? string.Empty, action),
+            });
         }
 
         return rules;
     }
 
-    private static string DescribeCorrelation(CorrelationRuleFilter filter)
+    public async Task<SubscriptionDefinition> GetSubscriptionAsync(string topicName, string subscriptionName, CancellationToken cancellationToken = default)
     {
-        var parts = new List<string>();
+        var s = (await _administration.GetSubscriptionAsync(topicName, subscriptionName, cancellationToken).ConfigureAwait(false)).Value;
+        return new SubscriptionDefinition(topicName, subscriptionName)
+        {
+            MaxDeliveryCount = s.MaxDeliveryCount,
+            LockDuration = s.LockDuration,
+            DefaultMessageTimeToLive = s.DefaultMessageTimeToLive,
+            AutoDeleteOnIdle = s.AutoDeleteOnIdle,
+            DeadLetteringOnMessageExpiration = s.DeadLetteringOnMessageExpiration,
+            DeadLetteringOnFilterEvaluationExceptions = s.EnableDeadLetteringOnFilterEvaluationExceptions,
+            RequiresSession = s.RequiresSession,
+            ForwardTo = s.ForwardTo,
+            ForwardDeadLetteredMessagesTo = s.ForwardDeadLetteredMessagesTo,
+            Status = s.Status.ToString(),
+            UserMetadata = s.UserMetadata,
+        };
+    }
+
+    public async Task CreateSubscriptionAsync(SubscriptionDefinition subscription, RuleDefinition firstRule, CancellationToken cancellationToken = default)
+    {
+        var options = new CreateSubscriptionOptions(subscription.TopicName, subscription.Name)
+        {
+            RequiresSession = subscription.RequiresSession,
+            MaxDeliveryCount = subscription.MaxDeliveryCount,
+            LockDuration = subscription.LockDuration,
+            DefaultMessageTimeToLive = subscription.DefaultMessageTimeToLive,
+            AutoDeleteOnIdle = subscription.AutoDeleteOnIdle,
+            DeadLetteringOnMessageExpiration = subscription.DeadLetteringOnMessageExpiration,
+            EnableDeadLetteringOnFilterEvaluationExceptions = subscription.DeadLetteringOnFilterEvaluationExceptions,
+            ForwardTo = subscription.ForwardTo,
+            ForwardDeadLetteredMessagesTo = subscription.ForwardDeadLetteredMessagesTo,
+            Status = new EntityStatus(subscription.Status),
+            UserMetadata = subscription.UserMetadata,
+        };
+        await _administration.CreateSubscriptionAsync(options, ToSdk(firstRule), cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task UpdateSubscriptionAsync(SubscriptionDefinition subscription, CancellationToken cancellationToken = default)
+    {
+        var current = (await _administration.GetSubscriptionAsync(subscription.TopicName, subscription.Name, cancellationToken).ConfigureAwait(false)).Value;
+        current.MaxDeliveryCount = subscription.MaxDeliveryCount;
+        current.LockDuration = subscription.LockDuration;
+        current.DefaultMessageTimeToLive = subscription.DefaultMessageTimeToLive;
+        current.AutoDeleteOnIdle = subscription.AutoDeleteOnIdle;
+        current.DeadLetteringOnMessageExpiration = subscription.DeadLetteringOnMessageExpiration;
+        current.EnableDeadLetteringOnFilterEvaluationExceptions = subscription.DeadLetteringOnFilterEvaluationExceptions;
+        current.ForwardTo = subscription.ForwardTo;
+        current.ForwardDeadLetteredMessagesTo = subscription.ForwardDeadLetteredMessagesTo;
+        current.Status = new EntityStatus(subscription.Status);
+        current.UserMetadata = subscription.UserMetadata;
+        await _administration.UpdateSubscriptionAsync(current, cancellationToken).ConfigureAwait(false);
+    }
+
+    public Task DeleteSubscriptionAsync(string topicName, string subscriptionName, CancellationToken cancellationToken = default) =>
+        _administration.DeleteSubscriptionAsync(topicName, subscriptionName, cancellationToken);
+
+    public Task CreateRuleAsync(string topicName, string subscriptionName, RuleDefinition rule, CancellationToken cancellationToken = default) =>
+        _administration.CreateRuleAsync(topicName, subscriptionName, ToSdk(rule), cancellationToken);
+
+    public async Task UpdateRuleAsync(string topicName, string subscriptionName, RuleDefinition rule, CancellationToken cancellationToken = default)
+    {
+        var current = (await _administration.GetRuleAsync(topicName, subscriptionName, rule.Name, cancellationToken).ConfigureAwait(false)).Value;
+        var options = ToSdk(rule);
+        current.Filter = options.Filter;
+        current.Action = options.Action;
+        await _administration.UpdateRuleAsync(topicName, subscriptionName, current, cancellationToken).ConfigureAwait(false);
+    }
+
+    public Task DeleteRuleAsync(string topicName, string subscriptionName, string ruleName, CancellationToken cancellationToken = default) =>
+        _administration.DeleteRuleAsync(topicName, subscriptionName, ruleName, cancellationToken);
+
+    private static CreateRuleOptions ToSdk(RuleDefinition rule) => new(rule.Name, rule.Kind == RuleFilterKind.Correlation ? ToSdk(rule.Correlation!) : new SqlRuleFilter(rule.SqlExpression))
+    {
+        Action = string.IsNullOrWhiteSpace(rule.Action) ? null : new SqlRuleAction(rule.Action),
+    };
+
+    private static CorrelationRuleFilter ToSdk(CorrelationFilterDefinition correlation)
+    {
+        var filter = new CorrelationRuleFilter();
+        foreach (var (name, value) in correlation.System)
+        {
+            switch (name)
+            {
+                case "CorrelationId": filter.CorrelationId = value; break;
+                case "MessageId": filter.MessageId = value; break;
+                case "To": filter.To = value; break;
+                case "ReplyTo": filter.ReplyTo = value; break;
+                case "Subject": filter.Subject = value; break;
+                case "SessionId": filter.SessionId = value; break;
+                case "ReplyToSessionId": filter.ReplyToSessionId = value; break;
+                case "ContentType": filter.ContentType = value; break;
+                default: throw new ArgumentException($"'{name}' isn't a system property a correlation filter can match.");
+            }
+        }
+
+        foreach (var (key, value) in correlation.Application)
+        {
+            filter.ApplicationProperties[key] = value;
+        }
+
+        return filter;
+    }
+
+    private static CorrelationFilterDefinition FromSdk(CorrelationRuleFilter filter)
+    {
+        var system = new Dictionary<string, string>(StringComparer.Ordinal);
         void Add(string name, string? value)
         {
             if (!string.IsNullOrEmpty(value))
             {
-                parts.Add($"{name} = '{value}'");
+                system[name] = value;
             }
         }
 
@@ -385,12 +487,7 @@ public sealed class ServiceBusNamespaceClient : INamespaceClient
         Add("SessionId", filter.SessionId);
         Add("ReplyToSessionId", filter.ReplyToSessionId);
         Add("ContentType", filter.ContentType);
-        foreach (var (key, value) in filter.ApplicationProperties)
-        {
-            parts.Add($"{key} = '{value}'");
-        }
-
-        return "Correlation: " + (parts.Count == 0 ? "(empty)" : string.Join(" AND ", parts));
+        return new CorrelationFilterDefinition(system, filter.ApplicationProperties.ToDictionary(p => p.Key, p => (object?)p.Value, StringComparer.Ordinal));
     }
 
     private static ServiceBusMessage ToSdk(OutgoingMessage message)

@@ -224,6 +224,133 @@ public sealed partial class MainWindowViewModel : ObservableObject
         static string SendTarget(EntityInfo entity) => entity.Kind == EntityKind.Subscription ? entity.TopicName! : entity.Name;
     }
 
+    /// <summary>Creates a subscription on the selected topic, or on the topic of the selected subscription.</summary>
+    [RelayCommand]
+    private async Task NewSubscriptionAsync()
+    {
+        if (SelectedEntityNode is not { } node)
+        {
+            StatusText = "Select a topic first.";
+            return;
+        }
+
+        if (!await EntityOperations.EnsureWritableAsync(node.Connection, _dialogs))
+        {
+            return;
+        }
+
+        var topic = node.Entity.Kind == EntityKind.Topic ? node.Entity.Name : node.Entity.TopicName;
+        if (topic is null)
+        {
+            StatusText = "Select a topic first.";
+            return;
+        }
+
+        var editor = SubscriptionEditorViewModel.New(node.Connection, topic);
+        await _dialogs.ShowSubscriptionAsync(editor);
+        await AfterSubscriptionEditAsync(editor, $"Created subscription {topic}/{editor.Name}.");
+    }
+
+    /// <summary>Shows the selected subscription's settings and rules, and changes them when the connection allows it.</summary>
+    [RelayCommand]
+    private async Task EditSubscriptionAsync()
+    {
+        if (SelectedEntityNode is not { Entity.Kind: EntityKind.Subscription } node)
+        {
+            StatusText = "Select a subscription first.";
+            return;
+        }
+
+        SubscriptionEditorViewModel editor;
+        try
+        {
+            editor = await SubscriptionEditorViewModel.LoadAsync(node.Connection, node.Entity.TopicName!, node.Entity.Name);
+        }
+        catch (Exception ex)
+        {
+            await _dialogs.ShowMessageAsync("Subscription", $"Couldn't read {node.Entity.Path}: {ConnectionErrors.Explain(ex)}");
+            return;
+        }
+
+        await _dialogs.ShowSubscriptionAsync(editor);
+        await AfterSubscriptionEditAsync(editor, $"Saved subscription {node.Entity.Path}.");
+    }
+
+    private async Task AfterSubscriptionEditAsync(SubscriptionEditorViewModel editor, string done)
+    {
+        if (!editor.HasSaved)
+        {
+            return;
+        }
+
+        await editor.Connection.LoadAsync();
+        StatusText = editor.Error is null ? done : editor.Error;
+        if (!editor.IsNew && editor.Connection.FindEntity(EntityAddress.Subscription(editor.TopicName, editor.Name!.Trim()).EntityPath) is { } created)
+        {
+            SelectedNode = created;
+        }
+    }
+
+    /// <summary>Deletes the selected subscription with its messages, after a confirmation that says how many there are.</summary>
+    [RelayCommand]
+    private async Task DeleteSubscriptionAsync()
+    {
+        if (SelectedEntityNode is not { Entity.Kind: EntityKind.Subscription } node)
+        {
+            StatusText = "Select a subscription first.";
+            return;
+        }
+
+        if (!await EntityOperations.EnsureWritableAsync(node.Connection, _dialogs))
+        {
+            return;
+        }
+
+        var entity = node.Entity;
+        var counts = entity.Counts;
+        var messages = counts.Active + counts.DeadLetter + counts.TransferDeadLetter;
+        IReadOnlyList<string> warnings = messages == 0
+            ? []
+            : [$"Its {Formatting.Count(messages)} messages ({Formatting.Count(counts.Active)} active, {Formatting.Count(counts.DeadLetter + counts.TransferDeadLetter)} dead-lettered) are deleted with it and not saved to the operation journal. Purge it with the journal option first to keep a copy."];
+        var prompt = new OperationPrompt(
+            "Delete subscription",
+            "Delete",
+            $"Delete subscription {entity.Path} from {node.Connection.Profile.Name}? Messages sent to {entity.TopicName} afterwards no longer reach it.",
+            warnings,
+            [],
+            IsDestructive: true);
+        if (await _dialogs.ConfirmOperationAsync(prompt) is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await node.Connection.Client.DeleteSubscriptionAsync(entity.TopicName!, entity.Name);
+        }
+        catch (Exception ex)
+        {
+            await _dialogs.ShowMessageAsync("Delete subscription", $"Couldn't delete {entity.Path}: {ConnectionErrors.Explain(ex)}");
+            return;
+        }
+
+        foreach (var tab in EntityTabs.Where(t => t.Connection == node.Connection && t.Entity.Path == entity.Path).ToList())
+        {
+            CloseTab(tab);
+        }
+
+        SelectedNode = node.Connection;
+        await node.Connection.LoadAsync();
+        StatusText = $"Deleted subscription {entity.Path}.";
+    }
+
+    private EntityNodeViewModel? SelectedEntityNode => SelectedNode switch
+    {
+        SubQueueNodeViewModel node => node.Owner,
+        EntityNodeViewModel node => node,
+        _ => null,
+    };
+
     [RelayCommand]
     private Task OpenJournalAsync() => _dialogs.OpenFolderAsync(EntityOperations.Journal.Folder);
 

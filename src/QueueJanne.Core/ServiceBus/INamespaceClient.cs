@@ -38,7 +38,25 @@ public interface INamespaceClient : IAsyncDisposable
     Task SendAsync(string entityName, IReadOnlyList<OutgoingMessage> messages, CancellationToken cancellationToken = default);
 
     /// <summary>The rules (filters and actions) of a subscription.</summary>
-    Task<IReadOnlyList<RuleInfo>> GetRulesAsync(string topicName, string subscriptionName, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<RuleDefinition>> GetRulesAsync(string topicName, string subscriptionName, CancellationToken cancellationToken = default);
+
+    Task<SubscriptionDefinition> GetSubscriptionAsync(string topicName, string subscriptionName, CancellationToken cancellationToken = default);
+
+    /// <summary>Creates a subscription with <paramref name="firstRule"/> as its only rule.</summary>
+    Task CreateSubscriptionAsync(SubscriptionDefinition subscription, RuleDefinition firstRule, CancellationToken cancellationToken = default);
+
+    /// <summary>Changes the settings of an existing subscription. Whether it requires sessions can't be changed.</summary>
+    Task UpdateSubscriptionAsync(SubscriptionDefinition subscription, CancellationToken cancellationToken = default);
+
+    /// <summary>Deletes a subscription together with every message in it.</summary>
+    Task DeleteSubscriptionAsync(string topicName, string subscriptionName, CancellationToken cancellationToken = default);
+
+    Task CreateRuleAsync(string topicName, string subscriptionName, RuleDefinition rule, CancellationToken cancellationToken = default);
+
+    /// <summary>Replaces the filter and action of the existing rule with the same name.</summary>
+    Task UpdateRuleAsync(string topicName, string subscriptionName, RuleDefinition rule, CancellationToken cancellationToken = default);
+
+    Task DeleteRuleAsync(string topicName, string subscriptionName, string ruleName, CancellationToken cancellationToken = default);
 }
 
 public sealed record PeekOptions

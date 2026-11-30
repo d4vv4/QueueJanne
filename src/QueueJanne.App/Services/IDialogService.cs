@@ -22,6 +22,9 @@ public interface IDialogService
     /// <summary>The Send message dialog. Returns the messages to send (empty for copy and move), or null when cancelled.</summary>
     Task<IReadOnlyList<OutgoingMessage>?> ShowSendAsync(SendMessageViewModel dialog);
 
+    /// <summary>The subscription editor. It saves by itself, so it returns when the person closes it.</summary>
+    Task ShowSubscriptionAsync(SubscriptionEditorViewModel editor);
+
     /// <summary>Shows a folder in Explorer or Finder.</summary>
     Task OpenFolderAsync(string path);
 

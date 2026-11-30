@@ -25,6 +25,17 @@ public sealed class FakeDialogs : IDialogService
     /// <summary>Fills in the Send dialog before it's sent; the default cancels it.</summary>
     public Func<SendMessageViewModel, bool> FillSend { get; set; } = _ => false;
 
+    /// <summary>Works the subscription editor like a person would; the default closes it unchanged.</summary>
+    public Func<SubscriptionEditorViewModel, Task> EditSubscription { get; set; } = _ => Task.CompletedTask;
+
+    public List<SubscriptionEditorViewModel> SubscriptionEditors { get; } = [];
+
+    public Task ShowSubscriptionAsync(SubscriptionEditorViewModel editor)
+    {
+        SubscriptionEditors.Add(editor);
+        return EditSubscription(editor);
+    }
+
     public Task<ConnectionDraft?> ShowAddConnectionAsync() => Task.FromResult<ConnectionDraft?>(null);
 
     public Task<bool> ConfirmAsync(string title, string message)
