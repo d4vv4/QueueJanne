@@ -50,7 +50,10 @@ public static class ConnectionErrors
             return "The queue or subscription no longer exists. Refresh the counts.";
         }
 
-        return FirstLine(exception.Message);
+        var first = FirstLine(exception.Message);
+        return all.OfType<RequestFailedException>().FirstOrDefault() is { Status: > 0 } failed && first.StartsWith("Service request failed", StringComparison.Ordinal)
+            ? $"Service Bus answered {failed.Status} without saying why."
+            : first;
     }
 
     private static IEnumerable<Exception> Flatten(Exception exception)

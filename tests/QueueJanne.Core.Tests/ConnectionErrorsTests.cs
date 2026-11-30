@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using Azure;
 using Azure.Identity;
 using QueueJanne.Core.ServiceBus;
 
@@ -26,6 +27,14 @@ public class ConnectionErrorsTests
         var error = new AggregateException(new UnauthorizedAccessException("Unauthorized access. 'Manage' claim(s) are required for this operation."));
 
         Assert.Contains("Azure Service Bus Data Owner", ConnectionErrors.Explain(error));
+    }
+
+    [Fact]
+    public void A_failed_request_without_details_still_says_its_status()
+    {
+        var error = new ArgumentException("Service request failed.\nStatus: 400 (Bad Request)", new RequestFailedException(400, "Service request failed."));
+
+        Assert.Equal("Service Bus answered 400 without saying why.", ConnectionErrors.Explain(error));
     }
 
     [Fact]
