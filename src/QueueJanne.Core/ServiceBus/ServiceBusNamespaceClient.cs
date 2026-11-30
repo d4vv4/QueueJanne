@@ -379,13 +379,22 @@ public sealed class ServiceBusNamespaceClient : INamespaceClient
             ForwardTo = s.ForwardTo,
             ForwardDeadLetteredMessagesTo = s.ForwardDeadLetteredMessagesTo,
             Status = s.Status.ToString(),
-            UserMetadata = s.UserMetadata,
+            UserMetadata = string.IsNullOrEmpty(s.UserMetadata) ? null : s.UserMetadata,
         };
     }
 
-    public async Task CreateSubscriptionAsync(SubscriptionDefinition subscription, RuleDefinition firstRule, CancellationToken cancellationToken = default)
+    public Task CreateSubscriptionAsync(SubscriptionDefinition subscription, RuleDefinition firstRule, CancellationToken cancellationToken = default) =>
+        _administration.CreateSubscriptionAsync(ToSdk(subscription), ToSdk(firstRule), cancellationToken);
+
+    public async Task UpdateSubscriptionAsync(SubscriptionDefinition subscription, CancellationToken cancellationToken = default)
     {
-        var options = new CreateSubscriptionOptions(subscription.TopicName, subscription.Name)
+        var current = (await _administration.GetSubscriptionAsync(subscription.TopicName, subscription.Name, cancellationToken).ConfigureAwait(false)).Value;
+        Apply(subscription, current);
+        await _administration.UpdateSubscriptionAsync(current, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static CreateSubscriptionOptions ToSdk(SubscriptionDefinition subscription) =>
+        new(subscription.TopicName, subscription.Name)
         {
             RequiresSession = subscription.RequiresSession,
             MaxDeliveryCount = subscription.MaxDeliveryCount,
@@ -397,14 +406,11 @@ public sealed class ServiceBusNamespaceClient : INamespaceClient
             ForwardTo = subscription.ForwardTo,
             ForwardDeadLetteredMessagesTo = subscription.ForwardDeadLetteredMessagesTo,
             Status = new EntityStatus(subscription.Status),
-            UserMetadata = subscription.UserMetadata,
+            UserMetadata = subscription.UserMetadata ?? string.Empty,
         };
-        await _administration.CreateSubscriptionAsync(options, ToSdk(firstRule), cancellationToken).ConfigureAwait(false);
-    }
 
-    public async Task UpdateSubscriptionAsync(SubscriptionDefinition subscription, CancellationToken cancellationToken = default)
+    internal static void Apply(SubscriptionDefinition subscription, SubscriptionProperties current)
     {
-        var current = (await _administration.GetSubscriptionAsync(subscription.TopicName, subscription.Name, cancellationToken).ConfigureAwait(false)).Value;
         current.MaxDeliveryCount = subscription.MaxDeliveryCount;
         current.LockDuration = subscription.LockDuration;
         current.DefaultMessageTimeToLive = subscription.DefaultMessageTimeToLive;
@@ -414,8 +420,7 @@ public sealed class ServiceBusNamespaceClient : INamespaceClient
         current.ForwardTo = subscription.ForwardTo;
         current.ForwardDeadLetteredMessagesTo = subscription.ForwardDeadLetteredMessagesTo;
         current.Status = new EntityStatus(subscription.Status);
-        current.UserMetadata = subscription.UserMetadata;
-        await _administration.UpdateSubscriptionAsync(current, cancellationToken).ConfigureAwait(false);
+        current.UserMetadata = subscription.UserMetadata ?? string.Empty;
     }
 
     public Task DeleteSubscriptionAsync(string topicName, string subscriptionName, CancellationToken cancellationToken = default) =>
