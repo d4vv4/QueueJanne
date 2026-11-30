@@ -21,7 +21,7 @@
 | Saved views per entity | 🟡 column layout is saved, filters aren't |
 | Auto-refresh that highlights changes | ✅ rows pulse, coloured by direction |
 | Sessions and session state | ❌ (session ID column only) |
-| Subscription rules | 🟡 read-only through the MCP server |
+| Subscription rules | ✅ shown and edited in the app (SQL and correlation filters, actions); read-only through the MCP server |
 | Dark and light theme, adjustable text size | ✅ |
 
 ## Changing messages
@@ -44,7 +44,7 @@
 
 | Feature | Status |
 |---|---|
-| Create, edit and delete queues, topics, subscriptions and rules | ❌ |
+| Create, edit and delete queues, topics, subscriptions and rules | 🟡 subscriptions and their rules; not queues or topics |
 | Compare definitions between namespaces | ❌ |
 | Service Bus emulator | ❌ untested (its connection string may already work) |
 
@@ -74,12 +74,12 @@ Roughly in order of value:
 2. **Follow a correlation ID.** Search every subscription in a namespace for one correlation ID, or any property value, to see where a message went and where it got stuck.
 3. **Ask Claude from the app.** An "Explain this dead letter" button that sends the message, its reason and the entity settings to Claude, and suggests a fix or the right action.
 4. **Desktop notifications.** A tray icon that warns when a dead-letter queue grows past a threshold, per namespace and environment.
-5. **Subscription rules view.** Show each subscription's filters, and for a selected message, which subscriptions it would reach.
+5. **Which subscriptions a message reaches.** For a selected message, evaluate each subscription's filters and show where a copy would go.
 6. **Sessions view.** List sessions from the peeked messages, with each session's messages and its state.
 7. **Namespace discovery.** Sign in once and pick from every Service Bus namespace your account can see in Azure, instead of typing names.
 8. **Trend sparklines** per entity from Azure Monitor metrics (incoming, outgoing, dead-lettered over 24 hours).
 9. **More body decoders**: Base64 inside JSON and other encodings.
 10. **Import** from QueueJanne's JSON export and from CSV, to replay messages in another environment.
-11. **Entity management and definition diff.** Create and edit entities and rules, and compare test with production definitions.
+11. **Queue and topic management and definition diff.** Create and edit queues and topics, and compare test with production definitions.
 12. **Saved views**: filters and grouping kept per entity.
 13. **Easier installs**: signed releases, automatic updates, and the MCP server as a `dotnet tool`.

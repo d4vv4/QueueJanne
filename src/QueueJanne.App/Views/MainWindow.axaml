@@ -47,6 +47,9 @@
         <Separator />
         <MenuItem Header="_Copy name" Command="{Binding CopyEntityNameCommand}" />
         <MenuItem Header="_Purge…" Command="{Binding PurgeSelectedNodeCommand}" />
+        <MenuItem Header="Subscription p_roperties and rules…" Command="{Binding EditSubscriptionCommand}" />
+        <MenuItem Header="_New subscription…" Command="{Binding NewSubscriptionCommand}" />
+        <MenuItem Header="Delete s_ubscription…" Command="{Binding DeleteSubscriptionCommand}" />
         <MenuItem Header="C_lose tab" Command="{Binding CloseSelectedTabCommand}" InputGesture="Ctrl+W" />
       </MenuItem>
       <MenuItem Header="_Message">
@@ -265,6 +268,10 @@
               <MenuItem Header="Refresh counts" Command="{Binding RefreshCommand}" />
               <MenuItem Header="Send message…" Command="{Binding SendMessageCommand}" />
               <MenuItem Header="Purge…" Command="{Binding PurgeSelectedNodeCommand}" />
+              <Separator />
+              <MenuItem Header="Subscription properties and rules…" Command="{Binding EditSubscriptionCommand}" />
+              <MenuItem Header="New subscription…" Command="{Binding NewSubscriptionCommand}" />
+              <MenuItem Header="Delete subscription…" Command="{Binding DeleteSubscriptionCommand}" />
               <Separator />
               <MenuItem Header="Connect / disconnect" Command="{Binding ToggleConnectedCommand}" />
               <MenuItem Header="Read-only on/off…" Command="{Binding ToggleReadOnlyCommand}" />

@@ -103,6 +103,14 @@ Every queue and subscription has a second, rarely used dead-letter queue: the tr
 
 QueueJanne only shows it when it holds messages: a Transfer dead-letter node in the tree, a Transfer DL button in the tab and a column in the overview. When something shows up there, it usually means a forwarding rule is broken. Resubmitting from it works like from the dead-letter queue: the messages go back to the queue, or for a subscription to its topic.
 
+## Subscriptions and rules
+
+- **Subscription properties and rules…** (right-click a subscription, or the Queue menu) shows its settings and every rule: SQL filters, correlation filters and actions. On a read-only connection that's all it does; otherwise you can change them and **Save**.
+- **New subscription…** (right-click a topic or one of its subscriptions) creates a subscription, with `$Default` (`1=1`, every message) as its first rule unless you change it.
+- Correlation filters are written one `name = value` per line: `sys.CorrelationId`, `sys.Subject` and the other system properties by their `sys.` name, anything else as an application property. Numbers and true/false keep their type; quote text.
+- Saving shows the list of changes first and applies only those. Rules are added before old ones are removed, so while they change a message can match twice but never not at all. If a step fails, the editor stays open and saving again retries only what is left.
+- **Delete subscription…** deletes it with all its messages, which aren't saved to the operation journal; the confirmation says how many there are.
+
 ## Sending, editing and moving messages
 
 - **Send** in the toolbar (or right-click a queue, topic or subscription) sends a test message: subject, content type, IDs, application properties (`name = value`, one per line) and a body, up to 100 copies.

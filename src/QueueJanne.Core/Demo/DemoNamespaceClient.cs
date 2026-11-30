@@ -27,7 +27,7 @@ public sealed class DemoNamespaceClient : INamespaceClient
         new("audit-log", Active: 15_230, DeadLetter: 0, MaxDeliveryCount: 1),
     ];
 
-    private static readonly (string Topic, DemoEntity[] Subscriptions)[] Topics =
+    private static readonly (string Topic, DemoEntity[] Subscriptions)[] SeedTopics =
     [
         ("billing-events", [new("ledger", Active: 0, DeadLetter: 1_204), new("invoicing", Active: 7, DeadLetter: 0), new("audit", Active: 0, DeadLetter: 7)]),
         ("inventory-events", [new("warehouse", Active: 340, DeadLetter: 0), new("search-index", Active: 0, DeadLetter: 2, TransferDeadLetter: 1)]),
@@ -37,7 +37,21 @@ public sealed class DemoNamespaceClient : INamespaceClient
 
     private static readonly string[] Sources = ["web", "pos", "api", "batch"];
 
+    private static readonly Dictionary<string, RuleDefinition[]> SeedRules = new(StringComparer.Ordinal)
+    {
+        ["billing-events/subscriptions/ledger"] = [RuleDefinition.Sql("paid-or-invoiced", "sys.Label IN ('OrderPaid', 'InvoiceRequested')")],
+        ["billing-events/subscriptions/audit"] =
+        [
+            new RuleDefinition("pos-only", RuleFilterKind.Correlation, string.Empty, new CorrelationFilterDefinition(
+                new Dictionary<string, string>(), new Dictionary<string, object?> { ["source"] = "pos" }), null),
+            RuleDefinition.Sql("refunds", "sys.Label = 'RefundRequested'", "SET audited = 'true'"),
+        ],
+    };
+
     private readonly object _gate = new();
+    private readonly Dictionary<string, List<DemoEntity>> _topics = SeedTopics.ToDictionary(t => t.Topic, t => t.Subscriptions.ToList(), StringComparer.Ordinal);
+    private readonly Dictionary<string, SubscriptionDefinition> _definitions = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<RuleDefinition>> _rules = SeedRules.ToDictionary(r => r.Key, r => r.Value.ToList(), StringComparer.Ordinal);
     private readonly Dictionary<string, HashSet<long>> _removed = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<QueueMessage>> _added = new(StringComparer.Ordinal);
     private long _nextSequenceNumber = 900_000;
@@ -49,10 +63,10 @@ public sealed class DemoNamespaceClient : INamespaceClient
         lock (_gate)
         {
             var queues = Queues.Select(q => ToInfo(q, EntityKind.Queue, null)).ToList();
-            var topics = Topics
+            var topics = _topics
                 .Select(t => new TopicInfo(
-                    new EntityInfo(EntityKind.Topic, t.Topic, null, EntityCounts.Empty, new EntitySettings { SubscriptionCount = t.Subscriptions.Length }),
-                    t.Subscriptions.Select(s => ToInfo(s, EntityKind.Subscription, t.Topic)).ToList()))
+                    new EntityInfo(EntityKind.Topic, t.Key, null, EntityCounts.Empty, new EntitySettings { SubscriptionCount = t.Value.Count }),
+                    t.Value.Select(s => ToInfo(s, EntityKind.Subscription, t.Key)).ToList()))
                 .ToList();
             return Task.FromResult(new NamespaceSnapshot(queues, topics, Now));
         }
@@ -92,7 +106,7 @@ public sealed class DemoNamespaceClient : INamespaceClient
                 : available.Where(m => request.SequenceNumbers.Contains(m.SequenceNumber)).ToList();
 
             var targets = source.Kind == EntityKind.Subscription
-                ? Topics.First(t => t.Topic == source.TopicName).Subscriptions.Select(s => EntityAddress.Subscription(source.TopicName!, s.Name).EntityPath).ToList()
+                ? _topics[source.TopicName!].Select(s => EntityAddress.Subscription(source.TopicName!, s.Name).EntityPath).ToList()
                 : [source.Name];
 
             var removed = Removed(source);
@@ -156,7 +170,7 @@ public sealed class DemoNamespaceClient : INamespaceClient
         await Task.Delay(50, cancellationToken).ConfigureAwait(false);
         lock (_gate)
         {
-            var targets = Topics.FirstOrDefault(t => t.Topic == entityName) is { Subscriptions: { } subscriptions }
+            var targets = _topics.TryGetValue(entityName, out var subscriptions)
                 ? subscriptions.Select(s => EntityAddress.Subscription(entityName, s.Name).EntityPath).ToList()
                 : Queues.Any(q => q.Name == entityName)
                     ? [entityName]
@@ -187,15 +201,134 @@ public sealed class DemoNamespaceClient : INamespaceClient
         }
     }
 
-    public Task<IReadOnlyList<RuleInfo>> GetRulesAsync(string topicName, string subscriptionName, CancellationToken cancellationToken = default) =>
-        Task.FromResult<IReadOnlyList<RuleInfo>>([new RuleInfo("$Default", "1=1 (every message)", null)]);
+    public Task<IReadOnlyList<RuleDefinition>> GetRulesAsync(string topicName, string subscriptionName, CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+        {
+            return Task.FromResult<IReadOnlyList<RuleDefinition>>(Rules(FindSubscription(topicName, subscriptionName)).ToList());
+        }
+    }
+
+    public Task<SubscriptionDefinition> GetSubscriptionAsync(string topicName, string subscriptionName, CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+        {
+            var path = FindSubscription(topicName, subscriptionName);
+            var entity = Find(EntityAddress.Subscription(topicName, subscriptionName));
+            return Task.FromResult(_definitions.GetValueOrDefault(path) ?? new SubscriptionDefinition(topicName, subscriptionName)
+            {
+                MaxDeliveryCount = entity.MaxDeliveryCount,
+                RequiresSession = entity.RequiresSession,
+                DefaultMessageTimeToLive = TimeSpan.FromDays(14),
+                DeadLetteringOnMessageExpiration = true,
+            });
+        }
+    }
+
+    public async Task CreateSubscriptionAsync(SubscriptionDefinition subscription, RuleDefinition firstRule, CancellationToken cancellationToken = default)
+    {
+        await Task.Delay(50, cancellationToken).ConfigureAwait(false);
+        lock (_gate)
+        {
+            var subscriptions = _topics.GetValueOrDefault(subscription.TopicName)
+                ?? throw new InvalidOperationException($"The messaging entity '{subscription.TopicName}' could not be found.");
+            if (subscriptions.Any(s => string.Equals(s.Name, subscription.Name, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new InvalidOperationException($"The messaging entity '{subscription.Path}' already exists.");
+            }
+
+            subscriptions.Add(new DemoEntity(subscription.Name, 0, 0, RequiresSession: subscription.RequiresSession, MaxDeliveryCount: subscription.MaxDeliveryCount));
+            _definitions[subscription.Path] = subscription;
+            _rules[subscription.Path] = [firstRule];
+        }
+    }
+
+    public async Task UpdateSubscriptionAsync(SubscriptionDefinition subscription, CancellationToken cancellationToken = default)
+    {
+        await Task.Delay(50, cancellationToken).ConfigureAwait(false);
+        lock (_gate)
+        {
+            var path = FindSubscription(subscription.TopicName, subscription.Name);
+            var subscriptions = _topics[subscription.TopicName];
+            var index = subscriptions.FindIndex(s => s.Name == subscription.Name);
+            subscriptions[index] = subscriptions[index] with { MaxDeliveryCount = subscription.MaxDeliveryCount };
+            _definitions[path] = subscription with { RequiresSession = subscriptions[index].RequiresSession };
+        }
+    }
+
+    public async Task DeleteSubscriptionAsync(string topicName, string subscriptionName, CancellationToken cancellationToken = default)
+    {
+        await Task.Delay(50, cancellationToken).ConfigureAwait(false);
+        lock (_gate)
+        {
+            var path = FindSubscription(topicName, subscriptionName);
+            _topics[topicName].RemoveAll(s => s.Name == subscriptionName);
+            _definitions.Remove(path);
+            _rules.Remove(path);
+            foreach (var key in _removed.Keys.Concat(_added.Keys).Where(k => k.StartsWith(path + "|", StringComparison.Ordinal)).ToList())
+            {
+                _removed.Remove(key);
+                _added.Remove(key);
+            }
+        }
+    }
+
+    public Task CreateRuleAsync(string topicName, string subscriptionName, RuleDefinition rule, CancellationToken cancellationToken = default) =>
+        ChangeRules(topicName, subscriptionName, rules =>
+        {
+            if (rules.Any(r => string.Equals(r.Name, rule.Name, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new InvalidOperationException($"The rule '{rule.Name}' already exists.");
+            }
+
+            rules.Add(rule);
+        });
+
+    public Task UpdateRuleAsync(string topicName, string subscriptionName, RuleDefinition rule, CancellationToken cancellationToken = default) =>
+        ChangeRules(topicName, subscriptionName, rules => rules[IndexOfRule(rules, rule.Name)] = rule);
+
+    public Task DeleteRuleAsync(string topicName, string subscriptionName, string ruleName, CancellationToken cancellationToken = default) =>
+        ChangeRules(topicName, subscriptionName, rules => rules.RemoveAt(IndexOfRule(rules, ruleName)));
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
-    private static DemoEntity Find(EntityAddress address)
+    private Task ChangeRules(string topicName, string subscriptionName, Action<List<RuleDefinition>> change)
+    {
+        lock (_gate)
+        {
+            change(Rules(FindSubscription(topicName, subscriptionName)));
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private List<RuleDefinition> Rules(string path)
+    {
+        if (!_rules.TryGetValue(path, out var rules))
+        {
+            _rules[path] = rules = [RuleDefinition.All()];
+        }
+
+        return rules;
+    }
+
+    private static int IndexOfRule(List<RuleDefinition> rules, string name)
+    {
+        var index = rules.FindIndex(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase));
+        return index >= 0 ? index : throw new InvalidOperationException($"The rule '{name}' could not be found.");
+    }
+
+    private string FindSubscription(string topicName, string subscriptionName)
+    {
+        var address = EntityAddress.Subscription(topicName, subscriptionName);
+        Find(address);
+        return address.EntityPath;
+    }
+
+    private DemoEntity Find(EntityAddress address)
     {
         var entity = address.Kind == EntityKind.Subscription
-            ? Topics.Where(t => t.Topic == address.TopicName).SelectMany(t => t.Subscriptions).FirstOrDefault(s => s.Name == address.Name)
+            ? _topics.GetValueOrDefault(address.TopicName!)?.FirstOrDefault(s => s.Name == address.Name)
             : Queues.FirstOrDefault(q => q.Name == address.Name);
         return entity ?? throw new InvalidOperationException($"The messaging entity '{address.EntityPath}' could not be found.");
     }

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using QueueJanne.Core.Bodies;
+using QueueJanne.Core.Entities;
 using QueueJanne.Core.ServiceBus;
 
 namespace QueueJanne.Core.Messages;
@@ -193,7 +194,10 @@ public sealed record OutgoingMessage
 }
 
 /// <summary>A subscription rule: its filter and optional action, as text.</summary>
-public sealed record RuleInfo(string Name, string Filter, string? Action);
+public sealed record RuleInfo(string Name, string Filter, string? Action)
+{
+    public static RuleInfo From(RuleDefinition rule) => new(rule.Name, rule.FilterText, rule.Action);
+}
 
 public sealed record TransferResult(int Sent, int Removed, int NotFound, IReadOnlyList<string> Errors);
 

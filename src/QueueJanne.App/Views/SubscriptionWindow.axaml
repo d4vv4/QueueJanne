@@ -1,0 +1,130 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:QueueJanne.App.ViewModels"
+        x:Class="QueueJanne.App.Views.SubscriptionWindow"
+        x:DataType="vm:SubscriptionEditorViewModel"
+        Title="{Binding Title}"
+        Width="980"
+        Height="660"
+        MinWidth="760"
+        MinHeight="520"
+        Background="{DynamicResource QjWindowBrush}"
+        WindowStartupLocation="CenterOwner">
+  <DockPanel Margin="20">
+    <StackPanel DockPanel.Dock="Bottom" Spacing="10" Margin="0,14,0,0">
+      <TextBlock Text="{Binding Error}" TextWrapping="Wrap" Foreground="{DynamicResource QjDeadForegroundBrush}"
+                 IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <Button AutomationProperties.Name="Save subscription" Content="{Binding SaveLabel}"
+                Classes="accent" IsDefault="True" Click="OnSave" MinWidth="90" IsVisible="{Binding CanEdit}" IsEnabled="{Binding !IsBusy}" />
+        <Button Content="Close" IsCancel="True" Click="OnClose" MinWidth="90" />
+      </StackPanel>
+    </StackPanel>
+
+    <Grid ColumnDefinitions="320,20,*">
+      <ScrollViewer>
+        <StackPanel Spacing="10" IsEnabled="{Binding CanEdit}">
+          <TextBlock Classes="muted" Text="{Binding TopicName, StringFormat='Topic {0}'}" />
+          <StackPanel Spacing="4">
+            <TextBlock Text="Name" />
+            <TextBox AutomationProperties.Name="Subscription name" Text="{Binding Name}" IsReadOnly="{Binding !CanEditName}" />
+          </StackPanel>
+          <Grid ColumnDefinitions="*,12,*" RowDefinitions="Auto,Auto">
+            <TextBlock Text="Max delivery count" />
+            <NumericUpDown Grid.Row="1" AutomationProperties.Name="Max delivery count" Value="{Binding MaxDeliveryCount}"
+                           Minimum="1" Maximum="2147483647" FormatString="0" />
+            <TextBlock Grid.Column="2" Text="Lock duration" />
+            <TextBox Grid.Row="1" Grid.Column="2" AutomationProperties.Name="Lock duration" Text="{Binding LockDuration}" PlaceholderText="00:01:00" />
+          </Grid>
+          <Grid ColumnDefinitions="*,12,*" RowDefinitions="Auto,Auto">
+            <TextBlock Text="Message time to live" />
+            <TextBox Grid.Row="1" AutomationProperties.Name="Message time to live" Text="{Binding TimeToLive}" PlaceholderText="Never" />
+            <TextBlock Grid.Column="2" Text="Delete when idle" />
+            <TextBox Grid.Row="1" Grid.Column="2" AutomationProperties.Name="Delete when idle" Text="{Binding AutoDeleteOnIdle}" PlaceholderText="Never" />
+          </Grid>
+          <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="Durations are d.hh:mm:ss, for example 14.00:00:00." />
+          <StackPanel Spacing="4">
+            <TextBlock Text="Status" />
+            <ComboBox AutomationProperties.Name="Status" ItemsSource="{Binding Statuses}" SelectedItem="{Binding Status}" HorizontalAlignment="Stretch" />
+          </StackPanel>
+          <CheckBox Content="Dead-letter expired messages" IsChecked="{Binding DeadLetteringOnMessageExpiration}" />
+          <CheckBox Content="Dead-letter messages whose filter fails" IsChecked="{Binding DeadLetteringOnFilterEvaluationExceptions}" />
+          <CheckBox Content="Requires sessions (only when creating)" IsChecked="{Binding RequiresSession}" IsEnabled="{Binding CanEditName}" />
+          <StackPanel Spacing="4">
+            <TextBlock Text="Forward messages to" />
+            <TextBox AutomationProperties.Name="Forward messages to" Text="{Binding ForwardTo}" PlaceholderText="Queue or topic" />
+          </StackPanel>
+          <StackPanel Spacing="4">
+            <TextBlock Text="Forward dead letters to" />
+            <TextBox AutomationProperties.Name="Forward dead letters to" Text="{Binding ForwardDeadLetteredMessagesTo}" PlaceholderText="Queue or topic" />
+          </StackPanel>
+          <StackPanel Spacing="4">
+            <TextBlock Text="User metadata" />
+            <TextBox AutomationProperties.Name="User metadata" Text="{Binding UserMetadata}" />
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+
+      <DockPanel Grid.Column="2">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" IsVisible="{Binding CanEdit}">
+            <Button AutomationProperties.Name="Add rule" Content="Add rule" Command="{Binding AddRuleCommand}" />
+            <Button AutomationProperties.Name="Remove rule" Content="Remove rule" Command="{Binding RemoveRuleCommand}" />
+          </StackPanel>
+          <TextBlock Text="Rules" FontWeight="SemiBold" VerticalAlignment="Center" />
+        </DockPanel>
+        <TextBlock DockPanel.Dock="Top" Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8"
+                   Text="A message reaches this subscription when any rule's filter matches it. A matching rule's action then changes the copy." />
+
+        <ListBox DockPanel.Dock="Top" AutomationProperties.Name="Rules" ItemsSource="{Binding Rules}" SelectedItem="{Binding SelectedRule}" MaxHeight="190">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:RuleEditorViewModel">
+              <StackPanel Spacing="2">
+                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding FilterText}" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+
+        <Panel IsVisible="{Binding HasSelectedRule}">
+        <StackPanel Spacing="8" Margin="0,12,0,0" DataContext="{Binding SelectedRule}" x:DataType="vm:RuleEditorViewModel">
+          <Grid ColumnDefinitions="*,12,Auto" RowDefinitions="Auto,Auto">
+            <TextBlock Text="Rule name" />
+            <TextBox Grid.Row="1" AutomationProperties.Name="Rule name" Text="{Binding Name}"
+                     IsReadOnly="{Binding !IsEditable}" />
+            <StackPanel Grid.Column="2" Grid.Row="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center"
+                        IsEnabled="{Binding IsEditable}">
+              <RadioButton GroupName="FilterKind" Content="SQL filter" IsChecked="{Binding IsSql}" />
+              <RadioButton GroupName="FilterKind" Content="Correlation filter" IsChecked="{Binding IsCorrelation}" />
+            </StackPanel>
+          </Grid>
+          <StackPanel Spacing="4" IsVisible="{Binding IsSql}">
+            <TextBlock Text="SQL filter" />
+            <TextBox AutomationProperties.Name="SQL filter" Text="{Binding SqlText}" AcceptsReturn="True" Height="90" TextWrapping="Wrap"
+                     FontFamily="Cascadia Mono, Consolas, Menlo, monospace" FontSize="12"
+                     IsReadOnly="{Binding !IsEditable}"
+                     PlaceholderText="sys.Label = 'OrderCreated' AND region = 'eu'" />
+          </StackPanel>
+          <StackPanel Spacing="4" IsVisible="{Binding IsCorrelation}">
+            <TextBlock Text="Correlation filter" />
+            <TextBox AutomationProperties.Name="Correlation filter" Text="{Binding CorrelationText}" AcceptsReturn="True" Height="90"
+                     FontFamily="Cascadia Mono, Consolas, Menlo, monospace" FontSize="12"
+                     IsReadOnly="{Binding !IsEditable}"
+                     PlaceholderText="sys.Subject = &quot;OrderCreated&quot;&#10;region = &quot;eu&quot;" />
+            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                       Text="One name = value per line, all of which must match exactly. sys.CorrelationId, sys.MessageId, sys.To, sys.ReplyTo, sys.Subject, sys.SessionId, sys.ReplyToSessionId and sys.ContentType are system properties; other names are application properties. Numbers and true/false keep their type; quote text." />
+          </StackPanel>
+          <StackPanel Spacing="4">
+            <TextBlock Text="Action (optional)" />
+            <TextBox AutomationProperties.Name="Rule action" Text="{Binding ActionText}" AcceptsReturn="True" Height="52" TextWrapping="Wrap"
+                     FontFamily="Cascadia Mono, Consolas, Menlo, monospace" FontSize="12"
+                     IsReadOnly="{Binding !IsEditable}"
+                     PlaceholderText="SET priority = 'high'" />
+          </StackPanel>
+        </StackPanel>
+        </Panel>
+      </DockPanel>
+    </Grid>
+  </DockPanel>
+</Window>

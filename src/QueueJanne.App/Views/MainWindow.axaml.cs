@@ -54,6 +54,9 @@ public partial class MainWindow : Window, IDialogService
         await Launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(path));
     }
 
+    public Task ShowSubscriptionAsync(SubscriptionEditorViewModel editor) =>
+        new SubscriptionWindow { DataContext = editor }.ShowDialog(this);
+
     public Task<PaletteItem?> ShowPaletteAsync(IReadOnlyList<PaletteItem> items) =>
         new CommandPaletteWindow(items).ShowDialog<PaletteItem?>(this);
 
