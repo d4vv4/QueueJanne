@@ -18,7 +18,7 @@ public class SubscriptionMappingTests
     {
         var options = ServiceBusNamespaceClient.ToSdk(Empty);
 
-        Assert.Equal(string.Empty, options.UserMetadata);
+        Assert.Null(options.UserMetadata);
         Assert.Null(options.ForwardTo);
     }
 
